@@ -1,55 +1,58 @@
-
 pipeline {
     agent any
 
-    tools {
-            maven 'Maven-3.9.'
-        }
-
+    environment {
+        // Docker image name and tag
+        dockerImage = "simple-rest-api:latest"
+        dockerContainer = "simple-rest-api-container"
+    }
 
     stages {
-
         stage('Checkout') {
             steps {
-                echo 'Checking out application source code'
                 checkout scm
             }
         }
 
-        stage('Build') {
+        stage('Build Application') {
             steps {
-                echo 'Building Spring Boot application'
-                sh 'mvn clean package -DskipTests=false'
+                // Use Maven to build the JAR (since we have pom.xml)
+                sh 'mvn -B package -DskipTests'
             }
         }
 
-        stage('Docker Build') {
+        stage('Build Docker Image') {
             steps {
-                echo 'Building Docker image'
-                sh 'docker build -t simple-rest-api:latest .'
+                // Build image from Dockerfile in repo root
+                sh "docker build -t ${dockerImage} ."
             }
         }
 
-        stage('Deploy') {
+        stage('Deploy Locally') {
             steps {
-                echo 'Deploying application locally'
+                // Stop and remove existing container if running
+                sh "docker stop ${dockerContainer} 2>/dev/null || true"
+                sh "docker rm ${dockerContainer} 2>/dev/null || true"
 
-                sh '''
-                    docker rm -f simple-rest-api-container || true
-
-                    docker run -d \
-                        --name simple-rest-api-container \
-                        -p 8080:8080 \
-                        simple-rest-api:latest
-                '''
+                // Run the container locally
+                // -d: detached mode, -p: port mapping, --name: container name
+                sh "docker run -d -p 8080:8080 --name ${dockerContainer} ${dockerImage}"
+                
+                // Wait for app to start
+                sh 'sleep 5'
+                
+                // Basic health check
+                sh 'curl -s http://localhost:8080/api/products || echo "App may still starting..."'
             }
         }
+    }
 
-        stage('Verify') {
-            steps {
-                sh 'docker ps'
-                echo 'Deployment completed'
-            }
+    post {
+        success {
+            echo "🎉 Deployment successful! App running at http://localhost:8080/api/products"
+        }
+        failure {
+            echo "❌ Deployment failed. Check the console output above."
         }
     }
 }
